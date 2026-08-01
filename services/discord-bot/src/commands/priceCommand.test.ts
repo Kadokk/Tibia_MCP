@@ -1,125 +1,141 @@
 import { describe, expect, it, vi } from 'vitest';
 import { executePriceCommand } from './priceCommand';
+import type { CatalogItemRow } from '../repositories/catalogRepository';
 
-function fakeMcp(result = { text: '**gold token**\nNPC Sell To: 45,000 gp', isError: false }) {
-  return { callTool: vi.fn().mockResolvedValue(result) };
+const ATTR = 'Content from TibiaWiki (tibia.fandom.com), CC BY-SA 3.0.';
+
+function sampleItem(over: Partial<CatalogItemRow> = {}): CatalogItemRow {
+  return {
+    id: 1,
+    slug: 'magic-plate-armor',
+    title: 'Magic Plate Armor',
+    game_item_id: null,
+    object_class: 'Body Equipment',
+    primary_type: null,
+    slot: 'Body',
+    level_required: null,
+    vocation: null,
+    weight: '85.00',
+    attack: null,
+    defense: null,
+    armor: 17,
+    npc_buy_price: null,
+    npc_sell_price: 90000,
+    market_value_low: null,
+    market_value_high: null,
+    marketable: true,
+    stackable: false,
+    pickupable: true,
+    actual_name: null,
+    plural: null,
+    aliases: ['mpa'],
+    attributes: {},
+    wiki_url: 'https://tibia.fandom.com/wiki/Magic_Plate_Armor',
+    attribution: ATTR,
+    source_revision: '1',
+    ...over
+  };
+}
+
+function fakeCatalog(opts: {
+  item?: CatalogItemRow | null;
+  offers?: { npc_name: string; direction: 'npc_buys' | 'npc_sells'; price: number | null }[];
+} = {}) {
+  return {
+    findItemLoose: vi.fn().mockResolvedValue(opts.item === undefined ? sampleItem() : opts.item),
+    findTradeOffersForItem: vi.fn().mockResolvedValue(opts.offers ?? [])
+  };
 }
 
 describe('executePriceCommand', () => {
-  it('gates on access and does not call the tool when denied', async () => {
-    const access = { canUseCommand: vi.fn().mockReturnValue({ allowed: false, reason: 'Free includes 500 commands/day. Upgrade for higher limits.' }) };
-    const mcp = fakeMcp();
+  it('gates on access and does not call the catalog when denied', async () => {
+    const access = {
+      canUseCommand: vi.fn().mockReturnValue({
+        allowed: false,
+        reason: 'Free includes 500 commands/day. Upgrade for higher limits.'
+      })
+    };
+    const catalog = fakeCatalog();
 
-    const response = await executePriceCommand({ item: 'gold token', tier: 'disabled', commandsUsedToday: 0, access, mcp });
+    const response = await executePriceCommand({
+      item: 'gold token',
+      tier: 'disabled',
+      commandsUsedToday: 0,
+      access,
+      catalog
+    });
 
     expect(response.ephemeral).toBe(true);
     expect(response.content).toContain('Upgrade');
-    expect(mcp.callTool).not.toHaveBeenCalled();
+    expect(catalog.findItemLoose).not.toHaveBeenCalled();
   });
 
-  it('queries the search_item tool and replies with its markdown', async () => {
+  it('resolves an item from the catalog and includes attribution', async () => {
     const access = { canUseCommand: vi.fn().mockReturnValue({ allowed: true }) };
-    const mcp = fakeMcp();
-
-    const response = await executePriceCommand({ item: 'gold token', tier: 'free', commandsUsedToday: 0, access, mcp });
-
-    expect(mcp.callTool).toHaveBeenCalledWith('search_item', { query: 'gold token' });
-    expect(response.ephemeral).toBe(false);
-    expect(response.content).toContain('NPC Sell To: 45,000 gp');
-  });
-
-  it('surfaces a tool error as an ephemeral message', async () => {
-    const access = { canUseCommand: vi.fn().mockReturnValue({ allowed: true }) };
-    const mcp = fakeMcp({ text: 'No item matching "asdf" was found.', isError: true });
-
-    const response = await executePriceCommand({ item: 'asdf', tier: 'free', commandsUsedToday: 0, access, mcp });
-
-    expect(response.ephemeral).toBe(true);
-    expect(response.content).toContain('No item matching');
-  });
-
-  it('truncates long tool output to fit a Discord message', async () => {
-    const access = { canUseCommand: vi.fn().mockReturnValue({ allowed: true }) };
-    const mcp = fakeMcp({ text: 'x'.repeat(5000), isError: false });
-
-    const response = await executePriceCommand({ item: 'gold token', tier: 'free', commandsUsedToday: 0, access, mcp });
-
-    expect(response.content.length).toBeLessThanOrEqual(2000);
-  });
-});
-
-describe('executePriceCommand — CC BY-SA attribution', () => {
-  const allow = { canUseCommand: vi.fn().mockReturnValue({ allowed: true }) };
-  const ITEM_OUTPUT = '## Item: Magic Plate Armor\n- Armor: 17\n- Sold for: 90,000 gp';
-
-  /**
-   * The C++ search_item tool returns wiki-derived data with no notice of any kind,
-   * and this command relayed it verbatim — a licence gap on a user-facing command.
-   * Moving /price onto the catalog is Phase 6; carrying the notice is not.
-   */
-  it('appends the notice and a source link to a real item result', async () => {
-    const response = await executePriceCommand({
-      item: 'magic plate armor', tier: 'free', commandsUsedToday: 0,
-      access: allow, mcp: fakeMcp({ text: ITEM_OUTPUT, isError: false })
+    const catalog = fakeCatalog({
+      offers: [{ npc_name: 'Rashid', direction: 'npc_buys', price: 90000 }]
     });
 
+    const response = await executePriceCommand({
+      item: 'magic plate armor',
+      tier: 'free',
+      commandsUsedToday: 0,
+      access,
+      catalog
+    });
+
+    expect(catalog.findItemLoose).toHaveBeenCalledWith('magic plate armor');
+    expect(response.ephemeral).toBe(false);
+    expect(response.content).toContain('Magic Plate Armor');
+    expect(response.content).toContain('armour 17');
+    expect(response.content).toContain('Rashid');
     expect(response.content).toContain('CC BY-SA');
-    expect(response.content).toContain('TibiaWiki');
     expect(response.content).toContain('https://tibia.fandom.com/wiki/Magic_Plate_Armor');
   });
 
-  it('uses the exact notice the catalog tables carry, so the two cannot drift', async () => {
-    const { readFileSync } = await import('node:fs');
-    const migration = readFileSync(new URL('../../db/migrations/005_wiki_catalog.sql', import.meta.url), 'utf8');
+  it('surfaces a catalog miss as an ephemeral message without attribution', async () => {
+    const access = { canUseCommand: vi.fn().mockReturnValue({ allowed: true }) };
+    const catalog = fakeCatalog({ item: null });
 
     const response = await executePriceCommand({
-      item: 'magic plate armor', tier: 'free', commandsUsedToday: 0,
-      access: allow, mcp: fakeMcp({ text: ITEM_OUTPUT, isError: false })
-    });
-    const notice = /Content from TibiaWiki[^\n']*/.exec(response.content)?.[0] ?? '';
-
-    expect(notice).not.toBe('');
-    expect(migration).toContain(notice);
-  });
-
-  // Same convention as the catalog tools: nothing relayed, nothing to attribute.
-  it('adds no notice when the tool found nothing', async () => {
-    const response = await executePriceCommand({
-      item: 'asdf', tier: 'free', commandsUsedToday: 0,
-      access: allow, mcp: fakeMcp({ text: 'No item matching "asdf" was found.', isError: true })
+      item: 'asdf',
+      tier: 'free',
+      commandsUsedToday: 0,
+      access,
+      catalog
     });
 
-    expect(response.content).not.toContain('CC BY-SA');
+    expect(response.ephemeral).toBe(true);
+    expect(response.content).toContain('not in the item catalog');
+    expect(response.content).not.toMatch(/CC BY-SA/);
   });
 
-  it('adds no notice when access was denied before any lookup', async () => {
-    const response = await executePriceCommand({
-      item: 'x', tier: 'disabled', commandsUsedToday: 0,
-      access: { canUseCommand: vi.fn().mockReturnValue({ allowed: false, reason: 'Upgrade for more.' }) },
-      mcp: fakeMcp()
-    });
+  it('truncates long catalog output to fit a Discord message', async () => {
+    const access = { canUseCommand: vi.fn().mockReturnValue({ allowed: true }) };
+    const long = sampleItem({ vocation: 'x'.repeat(5000) });
+    const catalog = fakeCatalog({ item: long });
 
-    expect(response.content).not.toContain('CC BY-SA');
-  });
-
-  // The notice must survive truncation, not be pushed off the end by it.
-  it('keeps the notice on output long enough to be truncated', async () => {
     const response = await executePriceCommand({
-      item: 'gold token', tier: 'free', commandsUsedToday: 0,
-      access: allow, mcp: fakeMcp({ text: `## Item: Gold Token\n${'x'.repeat(5000)}`, isError: false })
+      item: 'gold token',
+      tier: 'free',
+      commandsUsedToday: 0,
+      access,
+      catalog
     });
 
     expect(response.content.length).toBeLessThanOrEqual(2000);
-    expect(response.content).toContain('CC BY-SA');
+    expect(response.content).toContain('Magic Plate Armor');
   });
 
-  it('falls back to the wiki root when the item name cannot be read', async () => {
+  it('adds no notice when access was denied', async () => {
     const response = await executePriceCommand({
-      item: 'gold token', tier: 'free', commandsUsedToday: 0,
-      access: allow, mcp: fakeMcp({ text: 'some output with no item header', isError: false })
+      item: 'x',
+      tier: 'disabled',
+      commandsUsedToday: 0,
+      access: { canUseCommand: vi.fn().mockReturnValue({ allowed: false, reason: 'Upgrade for more.' }) },
+      catalog: fakeCatalog()
     });
 
-    expect(response.content).toContain('CC BY-SA');
-    expect(response.content).toContain('https://tibia.fandom.com');
+    expect(response.content).not.toContain('CC BY-SA');
   });
 });

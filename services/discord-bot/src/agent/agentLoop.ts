@@ -3,14 +3,71 @@ import type { ChatClient, OpenRouterChatParams } from '../ai/client';
 import { costUsdMicros, type OpenRouterUsage } from '../ai/cost';
 import { SYSTEM_PROMPT } from './systemPrompt';
 import type { McpBridge, McpToolDef } from '../mcp/mcpClient';
+import { classifyBrowse } from './browseIntent';
 
-export type AskResult = { text: string; inputTokens: number; outputTokens: number; cacheCreationTokens: number; cacheReadTokens: number; costUsdMicros: number; rounds: number };
+export type AskResult = {
+  text: string;
+  inputTokens: number;
+  outputTokens: number;
+  cacheCreationTokens: number;
+  cacheReadTokens: number;
+  costUsdMicros: number;
+  rounds: number;
+};
+
+export type PrefetchedTool = {
+  name: string;
+  args: Record<string, unknown>;
+  resultText: string;
+};
 
 const MAX_ROUNDS = 8;
 const MAX_TOOL_RESULT_CHARS = 8000;
 
 export function toAiTools(defs: McpToolDef[]): OpenAI.Chat.Completions.ChatCompletionTool[] {
   return defs.map((d) => ({ type: 'function', function: { name: d.name, description: d.description, parameters: d.inputSchema } }));
+}
+
+/**
+ * Build synthetic assistant tool_calls + tool result messages so the model sees
+ * the same shape as a normal tool round (better grounding than a prose note).
+ */
+export function prefetchMessages(prefetched: PrefetchedTool[]): OpenAI.Chat.Completions.ChatCompletionMessageParam[] {
+  if (prefetched.length === 0) return [];
+  const toolCalls = prefetched.map((p, i) => ({
+    id: `prefetch_${p.name}_${i}`,
+    type: 'function' as const,
+    function: { name: p.name, arguments: JSON.stringify(p.args) }
+  }));
+  const assistant: OpenAI.Chat.Completions.ChatCompletionMessageParam = {
+    role: 'assistant',
+    content: null,
+    tool_calls: toolCalls
+  } as OpenAI.Chat.Completions.ChatCompletionMessageParam;
+  const tools: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = prefetched.map((p, i) => ({
+    role: 'tool',
+    tool_call_id: `prefetch_${p.name}_${i}`,
+    content: p.resultText.slice(0, MAX_TOOL_RESULT_CHARS)
+  }));
+  return [assistant, ...tools];
+}
+
+async function resolveBrowsePrefetch(
+  mcp: Pick<McpBridge, 'callTool'>,
+  question: string
+): Promise<PrefetchedTool[]> {
+  const intent = classifyBrowse(question);
+  if (intent.kind === 'none') return [];
+
+  const name = intent.kind === 'find_items' ? 'find_items' : 'find_hunting_places';
+  const args = intent.args as Record<string, unknown>;
+  try {
+    const result = await mcp.callTool(name, args);
+    const text = result.text.slice(0, MAX_TOOL_RESULT_CHARS);
+    return [{ name, args, resultText: result.isError ? `Tool failed: ${text}` : text }];
+  } catch (err) {
+    return [{ name, args, resultText: `Tool failed: ${String(err)}` }];
+  }
 }
 
 export async function runAsk(deps: {
@@ -22,12 +79,19 @@ export async function runAsk(deps: {
   question: string;
   askerName: string;
   userContext?: string | null;
+  /** Explicit prefetch; when omitted, browse intent may auto-prefetch catalog tools. */
+  prefetchedTools?: PrefetchedTool[];
+  /** Disable auto browse routing (unit tests that need a clean path). */
+  skipBrowsePrefetch?: boolean;
 }): Promise<AskResult> {
-  // The constant prompt goes first and a per-user block second (only when present),
-  // so unlinked users' requests stay byte-identical to one another.
   const messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = [{ role: 'system', content: SYSTEM_PROMPT }];
   if (deps.userContext) messages.push({ role: 'system', content: deps.userContext });
   messages.push({ role: 'user', content: `${deps.askerName} asks: ${deps.question}` });
+
+  const prefetched =
+    deps.prefetchedTools ??
+    (deps.skipBrowsePrefetch ? [] : await resolveBrowsePrefetch(deps.mcp, deps.question));
+  messages.push(...prefetchMessages(prefetched));
 
   let inputTokens = 0,
     outputTokens = 0,
@@ -35,27 +99,19 @@ export async function runAsk(deps: {
     micros = 0,
     rounds = 0;
 
-  // Opt-in round tracing (silent unless AGENT_TRACE=1) — lets the eval harness see
-  // exactly which round a live completions.create() call stalls in.
   const trace = process.env.AGENT_TRACE === '1' ? (msg: string): void => console.error(`[agent-trace] ${msg}`) : undefined;
 
   const finish = (text: string): AskResult => ({
     text,
     inputTokens,
     outputTokens,
-    cacheCreationTokens: 0, // no OpenRouter equivalent; column kept for schema stability
+    cacheCreationTokens: 0,
     cacheReadTokens: cacheRead,
     costUsdMicros: micros,
     rounds
   });
 
-  /**
-   * Produces the content for the tool message answering `tc`. Never throws: every
-   * tool_call_id from a round must be answered or the next round 400s.
-   */
   const answerToolCall = async (tc: OpenAI.Chat.Completions.ChatCompletionMessageToolCall): Promise<string> => {
-    // v6's union also covers custom tools. We only ever register functions, so
-    // anything else is answered rather than skipped, to keep the ids balanced.
     if (tc.type !== 'function') return 'Tool failed: unsupported tool call type';
 
     let args: Record<string, unknown>;
@@ -70,8 +126,6 @@ export async function runAsk(deps: {
     try {
       const result = await deps.mcp.callTool(tc.function.name, args);
       const text = result.text.slice(0, MAX_TOOL_RESULT_CHARS);
-      // OpenAI tool messages carry no is_error flag, so a failure has to be legible
-      // in the text itself or the model reads it as a successful result.
       return result.isError ? `Tool failed: ${text}` : text;
     } catch (err) {
       return `Tool failed: ${String(err)}`;
@@ -93,8 +147,6 @@ export async function runAsk(deps: {
     const choice = response.choices?.[0];
     trace?.(`round ${rounds}: finish_reason=${choice?.finish_reason ?? 'none'} in ${Date.now() - roundStartedAt}ms`);
 
-    // prompt_tokens is already all-in on OpenRouter; cached_tokens is an
-    // informational subset of it, never added on top.
     const usage = response.usage as OpenRouterUsage | undefined;
     inputTokens += usage?.prompt_tokens ?? 0;
     outputTokens += usage?.completion_tokens ?? 0;
@@ -104,8 +156,6 @@ export async function runAsk(deps: {
     const message = choice?.message;
     if (!message) return finish('I could not produce an answer.');
 
-    // Driven by the presence of tool_calls, NOT finish_reason: OpenRouter routes
-    // normalize that field inconsistently.
     const toolCalls = message.tool_calls ?? [];
     if (!toolCalls.length) return finish(message.content?.trim() || 'I could not produce an answer.');
 

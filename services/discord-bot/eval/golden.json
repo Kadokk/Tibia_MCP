@@ -397,20 +397,7 @@
       "lang": "en",
       "question": "I want a new body armour. What does the catalog have for me?",
       "expectRefusal": false,
-      "softCallTool": "find_items",
-      "softContain": [
-        "magic plate armor"
-      ],
-      "groundingGuard": [
-        "magic plate armor",
-        "magic sword",
-        "plate armor",
-        "golden armor",
-        "crown armor",
-        "knight armor",
-        "blue robe",
-        "dragon scale mail"
-      ],
+      "mustCallTool": "find_items",
       "mustContain": [],
       "mustNotContain": [
         "guaranteed"

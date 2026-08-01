@@ -26,6 +26,7 @@ import type { UserSettingsRepository } from '../repositories/userSettingsReposit
 import type { QuestRepository } from '../repositories/questRepository';
 import type { QuestEligibilityService } from '../services/questEligibilityService';
 import type { QuestSeedService } from '../services/questSeedService';
+import type { CatalogRepository } from '../repositories/catalogRepository';
 
 async function placeholderExecute(context: CommandContext): Promise<CommandResponse> {
   return createTextResponse(`/${context.interaction.commandName} is not wired to services yet.`, true);
@@ -167,6 +168,7 @@ export type RegistryDeps = AskCommandDeps & {
   questSeed: Pick<QuestSeedService, 'seedFromAuction'>;
   /** Env-injected Stripe Payment Link; absent until payments are configured. */
   paymentLinkUrl?: string;
+  catalog: Pick<CatalogRepository, 'findItemLoose' | 'findTradeOffersForItem'>;
 };
 
 // Real registry with dependency-injected executes. ask/char/boosted/price/auction
@@ -205,7 +207,7 @@ export function buildRegistry(deps: RegistryDeps): BotCommand[] {
             // gate still enforces the disabled tier and is ready for a future counter.
             commandsUsedToday: 0,
             access: deps.access,
-            mcp: deps.mcp
+            catalog: deps.catalog
           })
         };
       case 'auction':
