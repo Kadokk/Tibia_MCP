@@ -347,4 +347,43 @@ describe('runAsk', () => {
     expect(result.cacheReadTokens).toBe(0);
     expect(result.cacheCreationTokens).toBe(0);
   });
+
+  it('auto-prefetches find_items for browse questions before the first model round', async () => {
+    const { ai, create } = fakeAi(textResponse('Here are some body armours from the catalog.'));
+    const callTool = vi.fn().mockResolvedValue({ text: '- **Magic Plate Armor** (Body)', isError: false });
+    const mcp = { callTool };
+
+    const result = await runAsk({
+      ai,
+      mcp,
+      tools: toAiTools(toolDefs),
+      ...baseDeps,
+      question: 'I want a new body armour. What does the catalog have for me?'
+    });
+
+    expect(callTool).toHaveBeenCalledWith(
+      'find_items',
+      expect.objectContaining({ slot: 'Body' })
+    );
+    expect(create).toHaveBeenCalledTimes(1);
+    const msgs = messagesAtCall(create, 0) as unknown as Array<{ role: string }>;
+    const roles = msgs.map((m) => m.role);
+    expect(roles).toContain('tool');
+    expect(result.text).toContain('body armours');
+  });
+
+  it('skips browse prefetch when skipBrowsePrefetch is set', async () => {
+    const { ai, create } = fakeAi(textResponse('ok'));
+    const callTool = vi.fn();
+    await runAsk({
+      ai,
+      mcp: { callTool },
+      tools: [],
+      ...baseDeps,
+      question: 'I want a new body armour. What does the catalog have for me?',
+      skipBrowsePrefetch: true
+    });
+    expect(callTool).not.toHaveBeenCalled();
+    expect(create).toHaveBeenCalledTimes(1);
+  });
 });

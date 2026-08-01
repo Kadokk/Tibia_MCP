@@ -35,7 +35,11 @@ function fakeRegistryDeps(): RegistryDeps {
       searchByNamePrefix: vi.fn().mockResolvedValue([])
     },
     questEligibility: { next: vi.fn().mockResolvedValue({ kind: 'ok', quests: [] }) },
-    questSeed: { seedFromAuction: vi.fn().mockResolvedValue({ kind: 'ok', characterName: 'Kadokk', matched: 0, inferred: 0, unmatched: [] }) }
+    questSeed: { seedFromAuction: vi.fn().mockResolvedValue({ kind: 'ok', characterName: 'Kadokk', matched: 0, inferred: 0, unmatched: [] }) },
+    catalog: {
+      findItemLoose: vi.fn().mockResolvedValue(null),
+      findTradeOffersForItem: vi.fn().mockResolvedValue([])
+    }
   };
 }
 
@@ -138,13 +142,44 @@ describe('command registry', () => {
     expect(response?.content).toContain('Demon');
   });
 
-  it('wires a real price execute backed by the MCP search_item tool', async () => {
+  it('wires a real price execute backed by the catalog repository', async () => {
     const deps = fakeRegistryDeps();
+    deps.catalog.findItemLoose = vi.fn().mockResolvedValue({
+      id: 1,
+      slug: 'gold-token',
+      title: 'Gold Token',
+      game_item_id: null,
+      object_class: null,
+      primary_type: null,
+      slot: null,
+      level_required: null,
+      vocation: null,
+      weight: null,
+      attack: null,
+      defense: null,
+      armor: null,
+      npc_buy_price: null,
+      npc_sell_price: 45000,
+      market_value_low: null,
+      market_value_high: null,
+      marketable: true,
+      stackable: true,
+      pickupable: true,
+      actual_name: null,
+      plural: null,
+      aliases: [],
+      attributes: {},
+      wiki_url: 'https://tibia.fandom.com/wiki/Gold_Token',
+      attribution: 'Content from TibiaWiki (tibia.fandom.com), CC BY-SA 3.0.',
+      source_revision: '1'
+    });
     const commands = buildRegistry(deps);
     const price = commands.find((c) => c.data.name === 'price');
     const response = await price!.execute({ interaction: fakeInteraction({ strings: { item: 'gold token' } }) as never });
-    expect(deps.mcp.callTool).toHaveBeenCalledWith('search_item', { query: 'gold token' });
-    expect(response?.content).toContain('tool output');
+    expect(deps.catalog.findItemLoose).toHaveBeenCalledWith('gold token');
+    expect(deps.mcp.callTool).not.toHaveBeenCalled();
+    expect(response?.content).toContain('Gold Token');
+    expect(response?.content).toContain('CC BY-SA');
   });
 
   it('wires a real auction execute backed by the MCP valuate_auction tool', async () => {

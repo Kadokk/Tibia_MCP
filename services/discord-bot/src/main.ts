@@ -205,7 +205,8 @@ const commands = buildRegistry({
   dailySpendCapUsdMicros: Math.round(env.aiDailySpendCapUsd * 1_000_000),
   mcp, tibiaData, linkService, memory, links: linkedChars, snapshots,
   quests, questEligibility, questSeed,
-  paymentLinkUrl: env.stripePaymentLinkUrl
+  paymentLinkUrl: env.stripePaymentLinkUrl,
+  catalog
 });
 
 await registerCommands({ token: env.discordToken, clientId: env.discordClientId, guildId: env.discordGuildId });
