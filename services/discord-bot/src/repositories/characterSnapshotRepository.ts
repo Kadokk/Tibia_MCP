@@ -12,10 +12,15 @@ export type SnapshotRow = {
   vocation: string | null; world: string | null; guild_name: string | null;
   guild_rank: string | null; residence: string | null; account_status: string | null;
   last_login: string | null; achievement_points: number | null;
-  deaths_json: unknown[]; payload_hash: string;
+  deaths_json: unknown[]; payload_hash: string; diff_json?: unknown | null;
 };
 
 export type UserSnapshotRow = SnapshotRow & { character_name: string; is_main: boolean };
+
+export type SnapshotWithDiff = SnapshotRow & {
+  character_name: string;
+  diff_json: Record<string, unknown> | null;
+};
 
 export class CharacterSnapshotRepository {
   constructor(private readonly db: DbClient) {}
@@ -48,6 +53,20 @@ export class CharacterSnapshotRepository {
        WHERE lc.discord_user_id = $1 AND lc.verified
        ORDER BY cs.linked_character_id, cs.taken_at DESC`,
       [discordUserId],
+    );
+  }
+
+  /** Snapshots with a non-null diff after a cursor id, for insight evaluation. */
+  async listWithDiffAfter(discordUserId: string, afterId: number): Promise<SnapshotWithDiff[]> {
+    return this.db.query(
+      `SELECT cs.*, lc.character_name
+       FROM character_snapshots cs
+       JOIN linked_characters lc ON lc.id = cs.linked_character_id
+       WHERE lc.discord_user_id = $1 AND lc.verified
+         AND cs.id > $2 AND cs.diff_json IS NOT NULL
+       ORDER BY cs.id ASC
+       LIMIT 200`,
+      [discordUserId, afterId]
     );
   }
 }

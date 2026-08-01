@@ -39,6 +39,10 @@ function fakeRegistryDeps(): RegistryDeps {
     catalog: {
       findItemLoose: vi.fn().mockResolvedValue(null),
       findTradeOffersForItem: vi.fn().mockResolvedValue([])
+    },
+    insights: {
+      listRecentForUser: vi.fn().mockResolvedValue([]),
+      insertIgnore: vi.fn().mockResolvedValue(true)
     }
   };
 }
@@ -94,7 +98,7 @@ describe('command registry', () => {
 
   it('exports Discord registration payloads with the expected option shapes', () => {
     expect(registeredCommands.every((command) => typeof command.data.toJSON === 'function')).toBe(true);
-    expect(commandRegistrationPayloads).toHaveLength(14);
+    expect(commandRegistrationPayloads).toHaveLength(15);
 
     // /upgrade takes no options: the purchase link is built from the caller's own
     // id, never from anything the player types.

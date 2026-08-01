@@ -96,6 +96,15 @@ describe('parseEnv', () => {
     expect(parseEnv({ ...inlineValidEnvObject, QUEST_IMPORT_ENABLED: 'false' }).questImportEnabled).toBe(false);
   });
 
+  it('defaults INSIGHTS_ENABLED true and tick to 15 minutes', () => {
+    const env = parseEnv(inlineValidEnvObject);
+    expect(env.insightsEnabled).toBe(true);
+    expect(env.insightsTickMs).toBe(900_000);
+  });
+  it('parses INSIGHTS_ENABLED=false as a kill switch', () => {
+    expect(parseEnv({ ...inlineValidEnvObject, INSIGHTS_ENABLED: 'false' }).insightsEnabled).toBe(false);
+  });
+
   it('parses the required OpenRouter API key', () => {
     expect(parseEnv(inlineValidEnvObject).openrouterApiKey).toBe('sk-or-test');
   });
