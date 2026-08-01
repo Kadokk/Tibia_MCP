@@ -16,6 +16,7 @@ import { startDistillScheduler } from './scheduler/distillScheduler';
 import { startQuestImportScheduler } from './scheduler/questImportScheduler';
 import { startCatalogImportScheduler } from './scheduler/catalogImportScheduler';
 import { startTierSyncScheduler } from './scheduler/tierSyncScheduler';
+import { startInsightScheduler } from './scheduler/insightScheduler';
 import { EntitlementRepository } from './repositories/entitlementRepository';
 import { TierSyncService, type StripeApi } from './services/tierSyncService';
 import { createTibiaDataClient } from './sources/tibiaDataClient';
@@ -41,6 +42,9 @@ import { WikiQuestImporter, WIKI_USER_AGENT } from './importers/wikiQuestImporte
 import { WikiApiClient } from './importers/wikiApiClient';
 import { WikiCatalogImporter } from './importers/wikiCatalogImporter';
 import { CatalogRepository } from './repositories/catalogRepository';
+import { InsightRepository } from './repositories/insightRepository';
+import { InsightEvaluator } from './services/insightEvaluator';
+import { InsightDeliveryService } from './services/insightDeliveryService';
 import type { Tier } from './services/tiers';
 import { createDiscordClient, startDiscordBot } from './discord/createClient';
 import { createInteractionDispatcher } from './discord/interactionDispatcher';
@@ -110,6 +114,7 @@ startQuestImportScheduler(questImporter, { tickMs: env.questImportTickMs, enable
 // Catalog corpus: zero model calls, so no ai/usage deps. Its scheduler waits out a
 // fixed delay before the first sweep rather than kicking at boot.
 const catalog = new CatalogRepository(db);
+const insights = new InsightRepository(db);
 const catalogImporter = new WikiCatalogImporter({
   wiki: new WikiApiClient({
     http: {
@@ -206,12 +211,34 @@ const commands = buildRegistry({
   mcp, tibiaData, linkService, memory, links: linkedChars, snapshots,
   quests, questEligibility, questSeed,
   paymentLinkUrl: env.stripePaymentLinkUrl,
-  catalog
+  catalog,
+  insights
+});
+
+const client = createDiscordClient();
+const insightEvaluator = new InsightEvaluator({
+  insights,
+  snapshots,
+  links: linkedChars,
+  settings,
+  tiers,
+  quests
+});
+const insightDelivery = new InsightDeliveryService({
+  insights,
+  captures,
+  tiers,
+  settings
+});
+startInsightScheduler(insightEvaluator, insightDelivery, {
+  tickMs: env.insightsTickMs,
+  enabled: env.insightsEnabled,
+  client
 });
 
 await registerCommands({ token: env.discordToken, clientId: env.discordClientId, guildId: env.discordGuildId });
 await startDiscordBot({
-  client: createDiscordClient(),
+  client,
   token: env.discordToken,
   dispatcher: createInteractionDispatcher(commands)
 });

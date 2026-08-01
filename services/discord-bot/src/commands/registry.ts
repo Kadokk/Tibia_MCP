@@ -14,6 +14,7 @@ import { executeUsageCommand } from './usageCommand';
 import { executeGoalsCommand } from './goalsCommand';
 import { executeSettingsCommand } from './settingsCommand';
 import { executeQuestCommand, autocompleteQuest } from './questCommand';
+import { executeInsightsCommand } from './insightsCommand';
 import type { McpBridge } from '../mcp/mcpClient';
 import type { TibiaDataClient } from '../sources/tibiaDataClient';
 import type { AccessLimitsService } from '../services/accessLimits';
@@ -27,6 +28,7 @@ import type { QuestRepository } from '../repositories/questRepository';
 import type { QuestEligibilityService } from '../services/questEligibilityService';
 import type { QuestSeedService } from '../services/questSeedService';
 import type { CatalogRepository } from '../repositories/catalogRepository';
+import type { InsightRepository } from '../repositories/insightRepository';
 
 async function placeholderExecute(context: CommandContext): Promise<CommandResponse> {
   return createTextResponse(`/${context.interaction.commandName} is not wired to services yet.`, true);
@@ -131,8 +133,18 @@ const commandData: CommandData[] = [
     .addSubcommand((s) => s.setName('show').setDescription('Show your current settings'))
     .addSubcommand((s) => s.setName('set').setDescription('Change a setting')
       .addStringOption((o) => o.setName('setting').setDescription('Which setting').setRequired(true)
-        .addChoices({ name: 'memory', value: 'memory' }, { name: 'personalize-in-guilds', value: 'personalize-in-guilds' }))
+        .addChoices(
+          { name: 'memory', value: 'memory' },
+          { name: 'personalize-in-guilds', value: 'personalize-in-guilds' },
+          { name: 'insights', value: 'insights' },
+          { name: 'digest', value: 'digest' }
+        ))
       .addBooleanOption((o) => o.setName('enabled').setDescription('on (true) or off (false)').setRequired(true))),
+  new SlashCommandBuilder()
+    .setName('insights')
+    .setDescription('Proactive insight DMs: history and a test ping.')
+    .addSubcommand((s) => s.setName('list').setDescription('Show recent insight history'))
+    .addSubcommand((s) => s.setName('test').setDescription('Queue a test digest DM for yourself')),
   new SlashCommandBuilder()
     .setName('quest')
     .setDescription('Quest companion: track progress and find your next quest.')
@@ -169,6 +181,7 @@ export type RegistryDeps = AskCommandDeps & {
   /** Env-injected Stripe Payment Link; absent until payments are configured. */
   paymentLinkUrl?: string;
   catalog: Pick<CatalogRepository, 'findItemLoose' | 'findTradeOffersForItem'>;
+  insights: Pick<InsightRepository, 'listRecentForUser' | 'insertIgnore'>;
 };
 
 // Real registry with dependency-injected executes. ask/char/boosted/price/auction
@@ -232,6 +245,17 @@ export function buildRegistry(deps: RegistryDeps): BotCommand[] {
         return { data, execute: (ctx: CommandContext) => executeGoalsCommand({ interaction: ctx.interaction, tiers: deps.tiers, memory: deps.memory }) };
       case 'settings':
         return { data, execute: (ctx: CommandContext) => executeSettingsCommand({ interaction: ctx.interaction, settings: deps.settings }) };
+      case 'insights':
+        return {
+          data,
+          execute: (ctx: CommandContext) =>
+            executeInsightsCommand({
+              interaction: ctx.interaction,
+              insights: deps.insights,
+              settings: deps.settings,
+              tiers: deps.tiers
+            })
+        };
       case 'quest':
         return {
           data,

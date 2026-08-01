@@ -19,27 +19,24 @@ const envSchema = z.object({
   OPENROUTER_API_KEY: z.string().trim().min(1),
   AI_MODEL: z.string().trim().default(DEFAULT_AI_MODEL),
   AI_MAX_OUTPUT_TOKENS: z.coerce.number().int().positive().default(4096),
-  MCP_SERVER_COMMAND: z.string().trim().min(1),          // path to tibia-mcp binary
-  MCP_SERVER_CWD: z.string().trim().optional(),          // where its sqlite cache lives
+  MCP_SERVER_COMMAND: z.string().trim().min(1),
+  MCP_SERVER_CWD: z.string().trim().optional(),
   AI_DAILY_SPEND_CAP_USD: z.coerce.number().positive().default(0.7),
   TIBIADATA_BASE_URL: z.string().trim().url().default('https://api.tibiadata.com'),
   PROFILE_SYNC_TICK_MS: z.coerce.number().int().positive().default(300_000),
   DISTILL_TICK_MS: z.coerce.number().int().positive().default(300_000),
   QUEST_IMPORT_TICK_MS: z.coerce.number().int().positive().default(604_800_000),
   QUEST_IMPORT_ENABLED: z.string().default('true').transform((v) => v !== 'false'),
-  // Safe defaults: weekly, on. A deploy needs no .env change to pick the catalog up.
   CATALOG_IMPORT_TICK_MS: z.coerce.number().int().positive().default(604_800_000),
   CATALOG_IMPORT_ENABLED: z.string().default('true').transform((v) => v !== 'false'),
-  // Payments are opt-in and default OFF, so a deploy needs no .env change to stay
-  // as it is. Turning them on requires PAYMENTS_ENABLED=true and STRIPE_SECRET_KEY;
-  // see the ops handoff note in main.ts.
   PAYMENTS_ENABLED: z.string().default('false').transform((v) => v === 'true'),
   STRIPE_SECRET_KEY: z.string().trim().min(1).optional(),
-  // The Payment Link /upgrade sends players to. Never hardcoded: the repo is public
-  // and the link is account-specific.
   STRIPE_PAYMENT_LINK_URL: z.string().trim().url().optional(),
   TIER_SYNC_TICK_MS: z.coerce.number().int().positive().default(60_000),
-  STRIPE_SESSION_LOOKBACK_MS: z.coerce.number().int().positive().default(86_400_000)
+  STRIPE_SESSION_LOOKBACK_MS: z.coerce.number().int().positive().default(86_400_000),
+  // M3 insights — on by default; set false to disable evaluate+deliver schedulers.
+  INSIGHTS_ENABLED: z.string().default('true').transform((v) => v !== 'false'),
+  INSIGHTS_TICK_MS: z.coerce.number().int().positive().default(900_000)
 });
 
 export type AppEnv = {
@@ -66,6 +63,8 @@ export type AppEnv = {
   stripePaymentLinkUrl?: string;
   tierSyncTickMs: number;
   stripeSessionLookbackMs: number;
+  insightsEnabled: boolean;
+  insightsTickMs: number;
 };
 
 export function parseEnv(input: NodeJS.ProcessEnv): AppEnv {
@@ -93,6 +92,8 @@ export function parseEnv(input: NodeJS.ProcessEnv): AppEnv {
     stripeSecretKey: parsed.STRIPE_SECRET_KEY,
     stripePaymentLinkUrl: parsed.STRIPE_PAYMENT_LINK_URL,
     tierSyncTickMs: parsed.TIER_SYNC_TICK_MS,
-    stripeSessionLookbackMs: parsed.STRIPE_SESSION_LOOKBACK_MS
+    stripeSessionLookbackMs: parsed.STRIPE_SESSION_LOOKBACK_MS,
+    insightsEnabled: parsed.INSIGHTS_ENABLED,
+    insightsTickMs: parsed.INSIGHTS_TICK_MS
   };
 }
