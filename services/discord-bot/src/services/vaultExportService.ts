@@ -35,7 +35,16 @@ export class VaultExportService {
       this.deps.insights.listRecentForUser(discordUserId, 20)
     ]);
 
-    const JSZip = loadJSZip();
+    const JSZip = loadJSZip() as {
+      new (): {
+        folder(name: string): {
+          file(name: string, content: string): void;
+          folder(name: string): { file(name: string, content: string): void };
+        };
+        generateAsync(opts: { type: string; compression: string }): Promise<Uint8Array>;
+      };
+      loadAsync(data: Buffer): Promise<{ files: Record<string, unknown>; file(re: RegExp): Array<{ async(t: string): Promise<string> }> }>;
+    };
     const zip = new JSZip();
     const root = zip.folder('TibiaEdge-vault')!;
 

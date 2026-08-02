@@ -105,6 +105,13 @@ describe('parseEnv', () => {
     expect(parseEnv({ ...inlineValidEnvObject, INSIGHTS_ENABLED: 'false' }).insightsEnabled).toBe(false);
   });
 
+  it('defaults MESSAGE_CONTENT_INTENT to false (privileged portal toggle)', () => {
+    expect(parseEnv(inlineValidEnvObject).messageContentIntent).toBe(false);
+  });
+  it('enables MESSAGE_CONTENT_INTENT when true', () => {
+    expect(parseEnv({ ...inlineValidEnvObject, MESSAGE_CONTENT_INTENT: 'true' }).messageContentIntent).toBe(true);
+  });
+
   it('parses the required OpenRouter API key', () => {
     expect(parseEnv(inlineValidEnvObject).openrouterApiKey).toBe('sk-or-test');
   });

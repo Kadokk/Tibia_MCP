@@ -231,7 +231,31 @@ const commands = buildRegistry({
   askTurns
 });
 
-const client = createDiscordClient();
+const askService = new AskService({
+  access,
+  usage,
+  tiers,
+  context,
+  captures,
+  askTurns,
+  ask,
+  dailySpendCapUsdMicros: Math.round(env.aiDailySpendCapUsd * 1_000_000)
+});
+const messageCreateHandler = createMessageCreateHandler({
+  askService,
+  askTurns,
+  rateLimiter: createRateLimiter(),
+  ttlHours: 6
+});
+
+const client = createDiscordClient({ messageContentIntent: env.messageContentIntent });
+if (!env.messageContentIntent) {
+  console.warn(
+    'MESSAGE_CONTENT_INTENT is false — reply-to-continue is disabled. Enable Message Content Intent in the Discord Developer Portal, set MESSAGE_CONTENT_INTENT=true, and restart.'
+  );
+}
+const onMessageCreate = env.messageContentIntent ? messageCreateHandler : undefined;
+
 const insightEvaluator = new InsightEvaluator({
   insights,
   snapshots,
@@ -252,27 +276,10 @@ startInsightScheduler(insightEvaluator, insightDelivery, {
   client
 });
 
-const askService = new AskService({
-  access,
-  usage,
-  tiers,
-  context,
-  captures,
-  askTurns,
-  ask,
-  dailySpendCapUsdMicros: Math.round(env.aiDailySpendCapUsd * 1_000_000)
-});
-const messageCreateHandler = createMessageCreateHandler({
-  askService,
-  askTurns,
-  rateLimiter: createRateLimiter(),
-  ttlHours: 6
-});
-
 await registerCommands({ token: env.discordToken, clientId: env.discordClientId, guildId: env.discordGuildId });
 await startDiscordBot({
   client,
   token: env.discordToken,
   dispatcher: createInteractionDispatcher(commands),
-  onMessageCreate: messageCreateHandler
+  onMessageCreate
 });

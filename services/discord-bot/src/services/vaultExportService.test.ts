@@ -2,7 +2,12 @@ import { describe, expect, it, vi } from 'vitest';
 import { VaultExportService } from './vaultExportService';
 import { loadJSZip } from './jszipLoader';
 
-const JSZip = loadJSZip();
+const JSZip = loadJSZip() as {
+  loadAsync(data: Buffer): Promise<{
+    files: Record<string, unknown>;
+    file(re: RegExp): Array<{ async(t: string): Promise<string> }>;
+  }>;
+};
 
 describe('VaultExportService', () => {
   it('builds a zip with profile, facts, and entity wikilinks', async () => {

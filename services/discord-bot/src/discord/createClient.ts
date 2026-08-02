@@ -13,14 +13,21 @@ type MinimalClient = {
   login(token: string): Promise<string>;
 };
 
-export function createDiscordClient(): Client {
+/**
+ * @param messageContentIntent — privileged; only set true after enabling in
+ *   Discord Developer Portal → Bot → Privileged Gateway Intents.
+ */
+export function createDiscordClient(opts: { messageContentIntent?: boolean } = {}): Client {
+  const intents: GatewayIntentBits[] = [
+    GatewayIntentBits.Guilds,
+    GatewayIntentBits.GuildMessages,
+    GatewayIntentBits.DirectMessages
+  ];
+  if (opts.messageContentIntent) {
+    intents.push(GatewayIntentBits.MessageContent);
+  }
   return new Client({
-    intents: [
-      GatewayIntentBits.Guilds,
-      GatewayIntentBits.GuildMessages,
-      GatewayIntentBits.DirectMessages,
-      GatewayIntentBits.MessageContent // privileged — enable in Discord Developer Portal
-    ],
+    intents,
     partials: [Partials.Channel] // required to receive DMs
   });
 }
