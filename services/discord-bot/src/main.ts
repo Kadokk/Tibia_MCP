@@ -45,6 +45,11 @@ import { CatalogRepository } from './repositories/catalogRepository';
 import { InsightRepository } from './repositories/insightRepository';
 import { InsightEvaluator } from './services/insightEvaluator';
 import { InsightDeliveryService } from './services/insightDeliveryService';
+import { AskTurnRepository } from './repositories/askTurnRepository';
+import { VaultExportService } from './services/vaultExportService';
+import { AskService } from './services/askService';
+import { createMessageCreateHandler } from './discord/messageCreateHandler';
+import { createRateLimiter } from './commands/askCommand';
 import type { Tier } from './services/tiers';
 import { createDiscordClient, startDiscordBot } from './discord/createClient';
 import { createInteractionDispatcher } from './discord/interactionDispatcher';
@@ -115,6 +120,15 @@ startQuestImportScheduler(questImporter, { tickMs: env.questImportTickMs, enable
 // fixed delay before the first sweep rather than kicking at boot.
 const catalog = new CatalogRepository(db);
 const insights = new InsightRepository(db);
+const askTurns = new AskTurnRepository(db);
+const vaultExport = new VaultExportService({
+  memory,
+  links: linkedChars,
+  snapshots,
+  quests,
+  entities,
+  insights
+});
 const catalogImporter = new WikiCatalogImporter({
   wiki: new WikiApiClient({
     http: {
@@ -212,7 +226,9 @@ const commands = buildRegistry({
   quests, questEligibility, questSeed,
   paymentLinkUrl: env.stripePaymentLinkUrl,
   catalog,
-  insights
+  insights,
+  vault: vaultExport,
+  askTurns
 });
 
 const client = createDiscordClient();
@@ -236,9 +252,27 @@ startInsightScheduler(insightEvaluator, insightDelivery, {
   client
 });
 
+const askService = new AskService({
+  access,
+  usage,
+  tiers,
+  context,
+  captures,
+  askTurns,
+  ask,
+  dailySpendCapUsdMicros: Math.round(env.aiDailySpendCapUsd * 1_000_000)
+});
+const messageCreateHandler = createMessageCreateHandler({
+  askService,
+  askTurns,
+  rateLimiter: createRateLimiter(),
+  ttlHours: 6
+});
+
 await registerCommands({ token: env.discordToken, clientId: env.discordClientId, guildId: env.discordGuildId });
 await startDiscordBot({
   client,
   token: env.discordToken,
-  dispatcher: createInteractionDispatcher(commands)
+  dispatcher: createInteractionDispatcher(commands),
+  onMessageCreate: messageCreateHandler
 });

@@ -15,6 +15,7 @@ import { executeGoalsCommand } from './goalsCommand';
 import { executeSettingsCommand } from './settingsCommand';
 import { executeQuestCommand, autocompleteQuest } from './questCommand';
 import { executeInsightsCommand } from './insightsCommand';
+import { executeExportCommand } from './exportCommand';
 import type { McpBridge } from '../mcp/mcpClient';
 import type { TibiaDataClient } from '../sources/tibiaDataClient';
 import type { AccessLimitsService } from '../services/accessLimits';
@@ -29,6 +30,8 @@ import type { QuestEligibilityService } from '../services/questEligibilityServic
 import type { QuestSeedService } from '../services/questSeedService';
 import type { CatalogRepository } from '../repositories/catalogRepository';
 import type { InsightRepository } from '../repositories/insightRepository';
+import type { VaultExportService } from '../services/vaultExportService';
+import type { AskTurnRepository } from '../repositories/askTurnRepository';
 
 async function placeholderExecute(context: CommandContext): Promise<CommandResponse> {
   return createTextResponse(`/${context.interaction.commandName} is not wired to services yet.`, true);
@@ -146,6 +149,10 @@ const commandData: CommandData[] = [
     .addSubcommand((s) => s.setName('list').setDescription('Show recent insight history'))
     .addSubcommand((s) => s.setName('test').setDescription('Queue a test digest DM for yourself')),
   new SlashCommandBuilder()
+    .setName('export')
+    .setDescription('Export your TibiaEdge data.')
+    .addSubcommand((s) => s.setName('vault').setDescription('Download an Obsidian-friendly markdown zip (premium)')),
+  new SlashCommandBuilder()
     .setName('quest')
     .setDescription('Quest companion: track progress and find your next quest.')
     .addSubcommand((s) => s.setName('track').setDescription('Track a quest on your checklist')
@@ -182,6 +189,8 @@ export type RegistryDeps = AskCommandDeps & {
   paymentLinkUrl?: string;
   catalog: Pick<CatalogRepository, 'findItemLoose' | 'findTradeOffersForItem'>;
   insights: Pick<InsightRepository, 'listRecentForUser' | 'insertIgnore'>;
+  vault: Pick<VaultExportService, 'buildZip'>;
+  askTurns?: Pick<AskTurnRepository, 'insert'>;
 };
 
 // Real registry with dependency-injected executes. ask/char/boosted/price/auction
@@ -193,7 +202,11 @@ export function buildRegistry(deps: RegistryDeps): BotCommand[] {
   return commandData.map((data) => {
     switch (data.name) {
       case 'ask':
-        return { data, execute: (ctx: CommandContext) => executeAskCommand({ interaction: ctx.interaction, rateLimiter, ...deps }) };
+        return {
+          data,
+          execute: (ctx: CommandContext) =>
+            executeAskCommand({ interaction: ctx.interaction, rateLimiter, ...deps, askTurns: deps.askTurns })
+        };
       case 'char':
         return {
           data,
@@ -254,6 +267,16 @@ export function buildRegistry(deps: RegistryDeps): BotCommand[] {
               insights: deps.insights,
               settings: deps.settings,
               tiers: deps.tiers
+            })
+        };
+      case 'export':
+        return {
+          data,
+          execute: (ctx: CommandContext) =>
+            executeExportCommand({
+              interaction: ctx.interaction,
+              tiers: deps.tiers,
+              vault: deps.vault
             })
         };
       case 'quest':

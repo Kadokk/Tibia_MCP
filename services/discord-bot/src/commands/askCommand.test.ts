@@ -9,10 +9,12 @@ function fakeInteraction(question = 'is this axe good?') {
   return {
     reply: vi.fn(),
     deferReply: vi.fn(),
-    editReply: vi.fn(),
+    editReply: vi.fn().mockResolvedValue({ id: 'msg-bot-1' }),
     user: { id: 'u1', displayName: 'Kad' },
     options: { getString: vi.fn().mockReturnValue(question) },
-    inGuild: vi.fn().mockReturnValue(false)
+    inGuild: vi.fn().mockReturnValue(false),
+    channelId: 'c1',
+    guildId: null
   };
 }
 

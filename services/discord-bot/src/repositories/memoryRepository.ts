@@ -118,6 +118,7 @@ export class MemoryRepository {
             del_quest_progress AS (DELETE FROM quest_progress WHERE discord_user_id = $1),
             del_insight_events AS (DELETE FROM insight_events WHERE discord_user_id = $1),
             del_insight_cursors AS (DELETE FROM insight_cursors WHERE discord_user_id = $1),
+            del_ask_turns AS (DELETE FROM ask_turns WHERE discord_user_id = $1),
             del_links AS (DELETE FROM linked_characters WHERE discord_user_id = $1)
        DELETE FROM user_settings WHERE discord_user_id = $1`,
       [discordUserId],

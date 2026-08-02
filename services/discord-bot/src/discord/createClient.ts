@@ -1,4 +1,10 @@
-import { Client, GatewayIntentBits, type Interaction } from 'discord.js';
+import {
+  Client,
+  GatewayIntentBits,
+  Partials,
+  type Interaction,
+  type Message
+} from 'discord.js';
 import { createInteractionDispatcher, type InteractionDispatcher } from './interactionDispatcher';
 
 type MinimalClient = {
@@ -8,13 +14,22 @@ type MinimalClient = {
 };
 
 export function createDiscordClient(): Client {
-  return new Client({ intents: [GatewayIntentBits.Guilds] });
+  return new Client({
+    intents: [
+      GatewayIntentBits.Guilds,
+      GatewayIntentBits.GuildMessages,
+      GatewayIntentBits.DirectMessages,
+      GatewayIntentBits.MessageContent // privileged — enable in Discord Developer Portal
+    ],
+    partials: [Partials.Channel] // required to receive DMs
+  });
 }
 
 export async function startDiscordBot(input: {
   client: MinimalClient;
   token: string;
   dispatcher?: InteractionDispatcher;
+  onMessageCreate?: (message: Message) => Promise<void>;
 }): Promise<void> {
   const dispatcher = input.dispatcher ?? createInteractionDispatcher();
 
@@ -26,5 +41,12 @@ export async function startDiscordBot(input: {
       console.error('Failed to dispatch Discord interaction', error);
     });
   });
+  if (input.onMessageCreate) {
+    input.client.on('messageCreate', (message) => {
+      void input.onMessageCreate!(message as Message).catch((error: unknown) => {
+        console.error('Failed to handle messageCreate', error);
+      });
+    });
+  }
   await input.client.login(input.token);
 }

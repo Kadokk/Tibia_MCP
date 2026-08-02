@@ -33,4 +33,10 @@ describe('EntityRepository', () => {
     expect(sql).toContain('DO NOTHING');
     expect(params).toEqual(['u1', 1, 'wants', 5, 42]);
   });
+
+  it('lists entities for one user', async () => {
+    const db = fakeDb([]);
+    await new EntityRepository(db as unknown as DbClient).listForUser('u1');
+    expect(db.query.mock.calls[0][0] as string).toContain('discord_user_id = $1');
+  });
 });
