@@ -36,7 +36,10 @@ const envSchema = z.object({
   STRIPE_SESSION_LOOKBACK_MS: z.coerce.number().int().positive().default(86_400_000),
   // M3 insights — on by default; set false to disable evaluate+deliver schedulers.
   INSIGHTS_ENABLED: z.string().default('true').transform((v) => v !== 'false'),
-  INSIGHTS_TICK_MS: z.coerce.number().int().positive().default(900_000)
+  INSIGHTS_TICK_MS: z.coerce.number().int().positive().default(900_000),
+  // M4 reply-to-continue needs privileged Message Content Intent in the Discord portal.
+  // Default OFF so deploys stay healthy until the portal toggle is flipped.
+  MESSAGE_CONTENT_INTENT: z.string().default('false').transform((v) => v === 'true')
 });
 
 export type AppEnv = {
@@ -65,6 +68,7 @@ export type AppEnv = {
   stripeSessionLookbackMs: number;
   insightsEnabled: boolean;
   insightsTickMs: number;
+  messageContentIntent: boolean;
 };
 
 export function parseEnv(input: NodeJS.ProcessEnv): AppEnv {
@@ -94,6 +98,7 @@ export function parseEnv(input: NodeJS.ProcessEnv): AppEnv {
     tierSyncTickMs: parsed.TIER_SYNC_TICK_MS,
     stripeSessionLookbackMs: parsed.STRIPE_SESSION_LOOKBACK_MS,
     insightsEnabled: parsed.INSIGHTS_ENABLED,
-    insightsTickMs: parsed.INSIGHTS_TICK_MS
+    insightsTickMs: parsed.INSIGHTS_TICK_MS,
+    messageContentIntent: parsed.MESSAGE_CONTENT_INTENT
   };
 }

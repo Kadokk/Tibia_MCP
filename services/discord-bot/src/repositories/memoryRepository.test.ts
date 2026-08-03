@@ -28,7 +28,7 @@ describe('MemoryRepository', () => {
     await new MemoryRepository(db as unknown as DbClient).forgetEverything('u1');
     expect(db.query).toHaveBeenCalledTimes(1);          // one statement = atomic
     const [sql, params] = db.query.mock.calls[0];
-    for (const table of ['captures', 'memory_facts', 'relations', 'entities', 'linked_characters', 'user_settings', 'insight_events', 'insight_cursors']) {
+    for (const table of ['captures', 'memory_facts', 'relations', 'entities', 'linked_characters', 'user_settings', 'insight_events', 'insight_cursors', 'ask_turns']) {
       expect(sql).toContain(`DELETE FROM ${table}`);
     }
     expect(params).toEqual(['u1']);

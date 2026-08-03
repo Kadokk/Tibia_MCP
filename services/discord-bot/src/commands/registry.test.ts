@@ -43,6 +43,12 @@ function fakeRegistryDeps(): RegistryDeps {
     insights: {
       listRecentForUser: vi.fn().mockResolvedValue([]),
       insertIgnore: vi.fn().mockResolvedValue(true)
+    },
+    vault: {
+      buildZip: vi.fn().mockResolvedValue({ buffer: Buffer.from('PK'), filename: 'x.zip' })
+    },
+    askTurns: {
+      insert: vi.fn().mockResolvedValue(undefined)
     }
   };
 }
@@ -51,11 +57,15 @@ function fakeInteraction(opts: { strings?: Record<string, string>; integers?: Re
   return {
     reply: vi.fn(),
     deferReply: vi.fn(),
-    editReply: vi.fn(),
+    editReply: vi.fn().mockResolvedValue({ id: 'msg-1' }),
     user: { id: 'u1', displayName: 'Kad' },
+    inGuild: vi.fn().mockReturnValue(false),
+    channelId: 'c1',
+    guildId: null,
     options: {
       getString: vi.fn((name: string) => opts.strings?.[name] ?? null),
-      getInteger: vi.fn((name: string) => opts.integers?.[name] ?? null)
+      getInteger: vi.fn((name: string) => opts.integers?.[name] ?? null),
+      getSubcommand: vi.fn().mockReturnValue('vault')
     }
   };
 }
@@ -98,7 +108,7 @@ describe('command registry', () => {
 
   it('exports Discord registration payloads with the expected option shapes', () => {
     expect(registeredCommands.every((command) => typeof command.data.toJSON === 'function')).toBe(true);
-    expect(commandRegistrationPayloads).toHaveLength(15);
+    expect(commandRegistrationPayloads).toHaveLength(16);
 
     // /upgrade takes no options: the purchase link is built from the caller's own
     // id, never from anything the player types.
